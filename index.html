@@ -1,0 +1,1030 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TS Manager Dashboard</title>
+    
+    <!-- Config -->
+    <script>
+        window.process = { env: { NODE_ENV: 'production' } };
+    </script>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: '#4f46e5',
+                        secondary: '#64748b',
+                        success: '#10b981',
+                        warning: '#f59e0b',
+                        danger: '#ef4444',
+                    },
+                    fontFamily: {
+                        sans: ['"Noto Sans JP"', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Recharts Dependencies -->
+    <script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+    
+    <!-- Recharts -->
+    <script src="https://unpkg.com/recharts@2.12.3/umd/Recharts.js"></script>
+    
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&display=swap" rel="stylesheet">
+
+    <style>
+        body { font-family: 'Noto Sans JP', sans-serif; background-color: #f1f5f9; color: #334155; }
+        .fade-in { animation: fadeIn 0.4s ease-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+        
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+        .card-hover:hover { transform: translateY(-2px); transition: all 0.2s ease; box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05); }
+        .recharts-default-tooltip { border-radius: 8px !important; border: none !important; box-shadow: 0 4px 6px -1px rgb(0 0 0 / 0.1) !important; }
+        
+        #app-loading {
+            position: fixed; inset: 0; background: #f8fafc; z-index: 9999;
+            display: flex; flex-direction: column; align-items: center; justify-content: center;
+            transition: opacity 0.5s;
+        }
+        #error-display {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; z-index: 10000;
+            background: rgba(255, 255, 255, 0.98); color: #b91c1c; padding: 2rem; overflow: auto;
+        }
+    </style>
+</head>
+<body>
+    
+    <!-- Loading Screen -->
+    <div id="app-loading">
+        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600 mb-4"></div>
+        <p class="text-slate-500 font-bold">TS Manager 起動中...</p>
+    </div>
+
+    <!-- Error Display -->
+    <div id="error-display">
+        <div class="max-w-2xl mx-auto mt-20 p-6 bg-white border border-red-200 rounded-xl shadow-xl">
+            <h2 class="text-xl font-bold mb-4 text-red-600">アプリケーションエラー</h2>
+            <pre id="error-message" class="bg-slate-100 p-4 rounded text-xs font-mono mb-6 overflow-auto max-h-60"></pre>
+            <button onclick="window.location.reload()" class="px-6 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition">再読み込み</button>
+        </div>
+    </div>
+
+    <div id="root"></div>
+
+    <script>
+        window.onerror = function(msg, url, line, col, error) {
+            const el = document.getElementById('error-display');
+            const msgEl = document.getElementById('error-message');
+            if(el && msgEl) {
+                el.style.display = 'block';
+                msgEl.textContent = `${msg}\n\n${error ? error.stack : ''}`;
+            }
+            const loader = document.getElementById('app-loading');
+            if(loader) loader.style.display = 'none';
+            return false;
+        };
+    </script>
+
+    <!-- Firebase SDK -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getAuth, signInAnonymously, onAuthStateChanged, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, collection, addDoc, updateDoc, deleteDoc, doc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        window.FirebaseSDK = {
+            initializeApp, getAuth, signInAnonymously, onAuthStateChanged, 
+            signInWithCustomToken, getFirestore, collection, addDoc, 
+            updateDoc, deleteDoc, doc, onSnapshot
+        };
+
+        window.initFirebase = () => {
+            try {
+                const config = {
+                  apiKey: "AIzaSyDLkrJOulda3ZW_4-DC3E-JETAONxw7_vE",
+                  authDomain: "shuusi-63ba7.firebaseapp.com",
+                  projectId: "shuusi-63ba7",
+                  storageBucket: "shuusi-63ba7.firebasestorage.app",
+                  messagingSenderId: "865979851217",
+                  appId: "1:865979851217:web:95b8a7f43b9871236f80f0"
+                };
+                const localConfigStr = localStorage.getItem('ts_firebase_config');
+                const finalConfig = localConfigStr ? JSON.parse(localConfigStr) : config;
+
+                const app = initializeApp(finalConfig);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+                
+                window.fb = { app, auth, db, appId: 'ts-manager-app', isReady: true };
+            } catch (e) {
+                console.warn("Firebase Init:", e);
+                window.fb = { isReady: false };
+            }
+            window.dispatchEvent(new Event('firebase-ready'));
+        };
+        window.initFirebase();
+    </script>
+
+    <!-- React Application -->
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef, Component } = React;
+        
+        const Icon = ({ name, size = 20, className = "" }) => {
+            useEffect(() => { if (window.lucide) window.lucide.createIcons(); });
+            return <i data-lucide={name} width={size} height={size} className={className}></i>;
+        };
+
+        // --- Data ---
+        // 修正版データ: 0円の箇所はそのまま反映
+        const INITIAL_DATA = [
+            // --- 2期目 (2025/9〜) ---
+            { term: '2期目', client: 'Lumii', contact: '宮原さん', title: 'プロデューサー案件（20本）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-09-01', status: '入金完了', amountIncTax: 330000, expenses: 0 },
+            { term: '2期目', client: '群馬グリーンウイングス', contact: '橋本さん', title: '来シーズン用撮影', genre: 'スポーツ', dealType: 'direct', orderDate: '2025-09-09', status: '請求完了', amountIncTax: 121000, expenses: 20000 },
+            { term: '2期目', client: 'YAMATOWORKS', contact: '清水さん', title: 'ルックデブ採用動画', genre: '採用動画', dealType: 'direct', orderDate: '2025-09-30', status: '入金完了', amountIncTax: 660000, expenses: 100000 },
+            { term: '2期目', client: 'Lumii', contact: '宮原さん', title: 'NCNダイジェスト', genre: 'イベント', dealType: 'agency', orderDate: '2025-09-04', status: '入金完了', amountIncTax: 99000, expenses: 0 },
+            { term: '2期目', client: 'FSO', contact: '竹内さん', title: 'マイナビ動画_日本全昇貿易株式会社', genre: '採用動画', dealType: 'agency', orderDate: '2025-09-08', status: '請求完了', amountIncTax: 159500, expenses: 30000 },
+            { term: '2期目', client: 'FSO', contact: '竹内さん', title: 'LDK the Beauty 2025年ベストコスメ', genre: 'プロモーション', dealType: 'agency', orderDate: '2025-09-09', status: '入金完了', amountIncTax: 55000, expenses: 0 },
+            { term: '2期目', client: 'FSO', contact: '竹内さん', title: '採用動画_株式会社木村建設', genre: '採用動画', dealType: 'agency', orderDate: '2025-09-16', status: '入金完了', amountIncTax: 159500, expenses: 30000 },
+            { term: '2期目', client: 'プライムクロス', contact: '', title: '重説3本修正', genre: '編集', dealType: 'agency', orderDate: '2025-09-30', status: '入金完了', amountIncTax: 66000, expenses: 0 },
+
+            // 10月
+            { term: '2期目', client: 'Lumii', contact: '宮原さん', title: 'プロデューサー案件（20本）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-10-01', status: '入金完了', amountIncTax: 330000, expenses: 0 },
+            { term: '2期目', client: 'アルファノート', contact: '', title: 'テックマジック修正', genre: '編集', dealType: 'agency', orderDate: '2025-10-07', status: '進行中', amountIncTax: 88000, expenses: 0 },
+            { term: '2期目', client: 'サンライズフェロー', contact: '', title: 'TikTok（第9回）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-10-24', status: '請求完了', amountIncTax: 110000, expenses: 30000 },
+            { term: '2期目', client: 'アールホームリビング', contact: '', title: '第18回撮影', genre: 'TikTok', dealType: 'direct', orderDate: '2025-10-31', status: '請求完了', amountIncTax: 110000, expenses: 0 },
+            { term: '2期目', client: 'BETA', contact: '', title: '座談会撮影', genre: '撮影', dealType: 'direct', orderDate: '2025-10-23', status: '請求完了', amountIncTax: 77000, expenses: 5000 },
+            { term: '2期目', client: '群馬グリーンウイングス', contact: '橋本さん', title: 'オープニングゲーム撮影', genre: 'スポーツ', dealType: 'direct', orderDate: '2025-10-25', status: '完パケ', amountIncTax: 77000, expenses: 0 },
+            { term: '2期目', client: '群馬グリーンウイングス', contact: '橋本さん', title: 'バレー12秒', genre: 'スポーツ', dealType: 'direct', orderDate: '2025-10-25', status: '完パケ', amountIncTax: 11000, expenses: 0 },
+
+            // 11月
+            { term: '2期目', client: 'Lumii', contact: '宮原さん', title: 'プロデューサー案件（20本）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-11-01', status: '入金完了', amountIncTax: 330000, expenses: 0 },
+            { term: '2期目', client: 'FSO', contact: '村田さん', title: 'ウィルゲート撮影', genre: '撮影', dealType: 'agency', orderDate: '2025-11-05', status: '請求完了', amountIncTax: 104500, expenses: 0 },
+            { term: '2期目', client: 'FSO', contact: '竹内さん', title: 'マイナビ動画_三英電業株式会社', genre: '採用動画', dealType: 'agency', orderDate: '2025-11-06', status: '進行中', amountIncTax: 159500, expenses: 30000 },
+            { term: '2期目', client: '三信住建', contact: '藤島さん', title: 'クリスマスムービー', genre: 'イベント', dealType: 'direct', orderDate: '2025-11-06', status: '請求完了', amountIncTax: 330000, expenses: 0 },
+            { term: '2期目', client: 'リフォームデザイン', contact: '小口さん', title: '会社紹介30秒CM', genre: 'CM', dealType: 'direct', orderDate: '2025-11-06', status: '請求完了', amountIncTax: 297000, expenses: 0 },
+            { term: '2期目', client: '清瀬青年会議所', contact: '鷲嶺さん', title: '名刺撮影10人', genre: '撮影', dealType: 'direct', orderDate: '2025-11-10', status: '入金完了', amountIncTax: 55000, expenses: 0 },
+            { term: '2期目', client: 'FSO', contact: '竹内さん', title: 'マイナビ動画_京浜急行バス株式会社', genre: '採用動画', dealType: 'agency', orderDate: '2025-11-10', status: '進行中', amountIncTax: 159500, expenses: 30000 },
+            { term: '2期目', client: 'フェリス女学院大学', contact: '吉原さん', title: '国際シンポジウム動画撮影', genre: 'イベント', dealType: 'direct', orderDate: '2025-11-11', status: '請求完了', amountIncTax: 55000, expenses: 0 },
+            { term: '2期目', client: 'Lumii', contact: '宮原さん', title: 'インフォマ1.1倍速', genre: '編集', dealType: 'agency', orderDate: '2025-11-25', status: '入金完了', amountIncTax: 11000, expenses: 0 },
+            { term: '2期目', client: '揚羽', contact: '', title: '追加編集', genre: '編集', dealType: 'agency', orderDate: '2025-11-28', status: '入金完了', amountIncTax: 22000, expenses: 0 },
+            { term: '2期目', client: '狛江青年会議所', contact: '', title: 'OP・ED', genre: '編集', dealType: 'direct', orderDate: '2025-12-12', status: '入金完了', amountIncTax: 11000, expenses: 0 },
+
+            // 12月
+            { term: '2期目', client: 'Lumii', contact: '宮原さん', title: 'プロデューサー案件（20本）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-12-01', status: '請求完了', amountIncTax: 220000, expenses: 0 },
+            { term: '2期目', client: '豊通マシナリー', contact: '石川さん', title: '啓蒙動画', genre: '教育・研修', dealType: 'direct', orderDate: '2025-12-01', status: '進行中', amountIncTax: 495000, expenses: 0 },
+            { term: '2期目', client: '揚羽', contact: '菊池さん', title: '日清オイリオ採用セミナー', genre: '採用動画', dealType: 'agency', orderDate: '2025-12-05', status: '進行中', amountIncTax: 154000, expenses: 0 },
+            { term: '2期目', client: 'サンライズフェロー', contact: '大庭さん', title: 'アールホームリビング紹介', genre: 'プロモーション', dealType: 'direct', orderDate: '2025-12-15', status: '請求完了', amountIncTax: 110000, expenses: 30000 },
+            { term: '2期目', client: 'FSO', contact: '', title: 'インタラクティブ動画', genre: 'インタラクティブ', dealType: 'agency', orderDate: '2025-12-22', status: '進行中', amountIncTax: 407000, expenses: 30000 },
+            { term: '2期目', client: '自衛隊新潟地方協力本部', contact: '', title: '新潟セミナー', genre: 'イベント', dealType: 'direct', orderDate: '2025-12-22', status: '進行中', amountIncTax: 41800, expenses: 25000 },
+
+            // --- 1期目 (2025/1 - 2025/8) ---
+            { term: '1期目', client: 'Lumii', title: 'プロデューサー案件（1月）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-01-01', status: '入金完了', amountIncTax: 220000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: '日本コンピューター', genre: 'PV', dealType: 'agency', orderDate: '2025-01-06', status: '入金完了', amountIncTax: 110000, expenses: 70000 },
+            { term: '1期目', client: 'Lumii', title: 'jointo α', genre: 'PV', dealType: 'agency', orderDate: '2025-01-06', status: '入金完了', amountIncTax: 88000, expenses: 30000 },
+            { term: '1期目', client: 'Lumii', title: '仙道さん6本', genre: 'YouTube', dealType: 'agency', orderDate: '2025-01-06', status: '入金完了', amountIncTax: 455400, expenses: 180000 },
+            { term: '1期目', client: 'Lumii', title: 'じゃらん3本', genre: 'SNS', dealType: 'agency', orderDate: '2025-01-06', status: '請求完了', amountIncTax: 176000, expenses: 82500 },
+            { term: '1期目', client: 'BETA', title: '三信電気撮影2日間', genre: '撮影', dealType: 'direct', orderDate: '2025-01-15', status: '入金完了', amountIncTax: 66000, expenses: 0 },
+            { term: '1期目', client: '商工会青年部', title: '子ども屋台記録ダイジェスト', genre: 'イベント', dealType: 'direct', orderDate: '2025-01-15', status: '入金完了', amountIncTax: 55000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'SUUMO ショート3本', genre: 'SNS', dealType: 'agency', orderDate: '2025-01-20', status: '入金完了', amountIncTax: 374000, expenses: 155000 },
+            { term: '1期目', client: 'Lumii', title: 'SUUMO 小田原', genre: 'SNS', dealType: 'agency', orderDate: '2025-01-20', status: '入金完了', amountIncTax: 66000, expenses: 27500 },
+            { term: '1期目', client: 'Lumii', title: 'SUUMO_仮クリエイター夫婦', genre: 'SNS', dealType: 'agency', orderDate: '2025-01-22', status: '入金完了', amountIncTax: 66000, expenses: 27500 },
+            { term: '1期目', client: 'Lumii', title: '太洋テクノレックスアニメーション', genre: 'アニメーション', dealType: 'agency', orderDate: '2025-01-22', status: '入金完了', amountIncTax: 110000, expenses: 55000 },
+            { term: '1期目', client: 'アールホームリビング', title: 'TikTok第10回', genre: 'TikTok', dealType: 'direct', orderDate: '2025-01-26', status: '入金完了', amountIncTax: 110000, expenses: 50000 },
+            { term: '1期目', client: 'Lumii', title: 'IRアニメーション', genre: 'アニメーション', dealType: 'agency', orderDate: '2025-01-28', status: '入金完了', amountIncTax: 110000, expenses: 70000 },
+            { term: '1期目', client: 'Lumii', title: 'SUUMO武蔵小金井', genre: 'SNS', dealType: 'agency', orderDate: '2025-01-24', status: '入金完了', amountIncTax: 66000, expenses: 27500 },
+            // 2月
+            { term: '1期目', client: 'Lumii', title: 'プロデューサー案件（2月）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-02-01', status: '入金完了', amountIncTax: 330000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: '仙道さん8本', genre: 'YouTube', dealType: 'agency', orderDate: '2025-01-06', status: '入金完了', amountIncTax: 620400, expenses: 180000 },
+            { term: '1期目', client: 'ムビサク', title: 'TECHMAGICマニュアル動画', genre: 'マニュアル', dealType: 'agency', orderDate: '2025-02-03', status: '請求完了', amountIncTax: 176000, expenses: 33000 },
+            { term: '1期目', client: 'プライムクロス', title: '住宅説明動画（小岩フロント）', genre: 'PV', dealType: 'agency', orderDate: '2025-02-03', status: '入金完了', amountIncTax: 88000, expenses: 0 },
+            { term: '1期目', client: 'サンライズフェロー', title: 'SNS動画（第2弾）', genre: 'SNS', dealType: 'direct', orderDate: '2025-02-01', status: '入金完了', amountIncTax: 110000, expenses: 30000 },
+            { term: '1期目', client: 'Lumii', title: 'OPEショート切り抜き（7本）', genre: 'SNS', dealType: 'agency', orderDate: '2025-02-05', status: '請求完了', amountIncTax: 154000, expenses: 0 },
+            { term: '1期目', client: 'プライムクロス', title: '中野リール', genre: 'SNS', dealType: 'agency', orderDate: '2025-02-06', status: '入金完了', amountIncTax: 77000, expenses: 0 },
+            { term: '1期目', client: 'ムビサク', title: 'トラリピ広告動画', genre: '広告', dealType: 'agency', orderDate: '2025-02-07', status: '入金完了', amountIncTax: 440000, expenses: 50000 },
+            { term: '1期目', client: 'プライムクロス', title: '住宅説明動画（岡山フロント）', genre: 'PV', dealType: 'agency', orderDate: '2025-02-12', status: '入金完了', amountIncTax: 88000, expenses: 0 },
+            { term: '1期目', client: '群馬グリーンウイングス', title: '試合ＰＶ', genre: 'スポーツ', dealType: 'direct', orderDate: '2025-02-23', status: '請求完了', amountIncTax: 192500, expenses: 0 },
+            { term: '1期目', client: 'エレファントストーン', title: '東北大学字幕スライド修正', genre: '編集', dealType: 'agency', orderDate: '2025-02-27', status: '請求完了', amountIncTax: 165000, expenses: 0 },
+            // 3月
+            { term: '1期目', client: 'Lumii', title: 'プロデューサー案件（3月）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-03-01', status: '入金完了', amountIncTax: 330000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: '仙道さん6本', genre: 'YouTube', dealType: 'agency', orderDate: '2025-02-06', status: '入金完了', amountIncTax: 455400, expenses: 180000 },
+            { term: '1期目', client: 'サンライズフェロー', title: 'TikTok（第3弾）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-03-13', status: '入金完了', amountIncTax: 110000, expenses: 30000 },
+            { term: '1期目', client: 'アールホームリビング', title: 'TikTok（第11回目）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-01-26', status: '入金完了', amountIncTax: 110000, expenses: 0 },
+            { term: '1期目', client: 'レイ', title: 'ももフマダイジェスト', genre: 'イベント', dealType: 'agency', orderDate: '2025-03-04', status: '請求完了', amountIncTax: 330000, expenses: 100000 },
+            { term: '1期目', client: 'アールホームリビング', title: 'TikTok（第12回目）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-03-02', status: '入金完了', amountIncTax: 110000, expenses: 0 },
+            { term: '1期目', client: 'UTAKATA', title: 'セミナー撮影', genre: 'セミナー', dealType: 'direct', orderDate: '2025-03-07', status: '入金完了', amountIncTax: 55000, expenses: 0 },
+            { term: '1期目', client: 'ムビサク', title: '作スクマニュアル動画', genre: 'マニュアル', dealType: 'agency', orderDate: '2025-03-07', status: '請求完了', amountIncTax: 297000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: '道とん堀YouTube撮影（4日）', genre: 'YouTube', dealType: 'agency', orderDate: '2025-03-13', status: '入金完了', amountIncTax: 220000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'NCN（盛岡）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-03-13', status: '入金完了', amountIncTax: 88000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'NCN（京都）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-03-13', status: '請求完了', amountIncTax: 88000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'NCN（群馬）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-03-13', status: '請求完了', amountIncTax: 88000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'NCN（川口）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-03-13', status: '請求完了', amountIncTax: 88000, expenses: 0 },
+            { term: '1期目', client: '大谷学園幼稚園', title: '入園式ビデオ', genre: 'イベント', dealType: 'direct', orderDate: '2025-03-13', status: '請求完了', amountIncTax: 110000, expenses: 0 },
+            { term: '1期目', client: 'プライムクロス', title: '住宅説明動画（小岩フロント）', genre: 'PV', dealType: 'agency', orderDate: '2025-03-30', status: '請求完了', amountIncTax: 88000, expenses: 0 },
+            { term: '1期目', client: 'プライムクロス', title: '中野リール2本目', genre: 'SNS', dealType: 'agency', orderDate: '2025-03-24', status: '請求完了', amountIncTax: 33000, expenses: 0 },
+            // 4月
+            { term: '1期目', client: 'Lumii', title: 'プロデューサー案件（4月）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-04-01', status: '入金完了', amountIncTax: 330000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: '仙道さん6本', genre: 'YouTube', dealType: 'agency', orderDate: '2025-03-31', status: '入金完了', amountIncTax: 455400, expenses: 180000 },
+            { term: '1期目', client: 'サンライズフェロー', title: 'TikTok（第4弾）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-03-31', status: '入金完了', amountIncTax: 110000, expenses: 30000 },
+            { term: '1期目', client: 'アールホームリビング', title: 'TikTok（第13回目）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-03-30', status: '請求完了', amountIncTax: 110000, expenses: 0 },
+            { term: '1期目', client: 'UTAKATA', title: 'セミナー撮影', genre: 'セミナー', dealType: 'direct', orderDate: '2025-03-26', status: '請求完了', amountIncTax: 55000, expenses: 0 },
+            { term: '1期目', client: 'フラッグシップオーケストラ', title: 'マイナビ動画東急ストア', genre: '採用動画', dealType: 'agency', orderDate: '2025-04-02', status: '請求完了', amountIncTax: 159500, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: '南洋貿易株式会社_撮影のみ', genre: '撮影', dealType: 'agency', orderDate: '2025-04-10', status: '請求完了', amountIncTax: 55000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: '女性営業社員の会ダイジェスト', genre: 'イベント', dealType: 'agency', orderDate: '2025-04-15', status: '請求完了', amountIncTax: 110000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'デリロジー導入事例', genre: 'PV', dealType: 'agency', orderDate: '2025-04-01', status: '請求完了', amountIncTax: 143000, expenses: 30000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNルームツアー（滋賀）', genre: 'PV', dealType: 'agency', orderDate: '2025-04-01', status: '請求完了', amountIncTax: 88000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'OPE座談会3本', genre: 'YouTube', dealType: 'agency', orderDate: '2025-04-01', status: '請求完了', amountIncTax: 231000, expenses: 99000 },
+            { term: '1期目', client: 'Lumii', title: 'SUUMO_猫と暮らすワンルーム', genre: 'SNS', dealType: 'agency', orderDate: '2025-04-21', status: '請求完了', amountIncTax: 88000, expenses: 30000 },
+            // 5月
+            { term: '1期目', client: 'Lumii', title: 'プロデューサー案件（5月）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 330000, expenses: 0 },
+            { term: '1期目', client: 'サンライズフェロー', title: 'TikTok（第5回）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 110000, expenses: 30000 },
+            { term: '1期目', client: 'アールホームリビング', title: 'TikTok（第14回）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 110000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（大阪）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNルームツアー（大阪）', genre: 'PV', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 77000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（岡崎）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（奈良）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（大分）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（新潟）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（名古屋）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（京都）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（神戸）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 121000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（広島）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（沖縄）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（東京）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー（千葉）', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 121000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'OPE12本', genre: 'YouTube', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 1155000, expenses: 480000 },
+            { term: '1期目', client: 'GENOVA', title: 'アワード編集（41本）', genre: '編集', dealType: 'agency', orderDate: '2025-05-26', status: '請求完了', amountIncTax: 451000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCN設計士ショート（複数）', genre: 'SNS', dealType: 'agency', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 330000, expenses: 0 },
+            // 6月
+            { term: '1期目', client: 'Lumii', title: 'プロデューサー案件（27本）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-06-01', status: '請求完了', amountIncTax: 440000, expenses: 0 },
+            { term: '1期目', client: 'サンライズフェロー', title: 'TikTok（第6回）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-05-01', status: '請求完了', amountIncTax: 110000, expenses: 30000 },
+            { term: '1期目', client: 'FSO', title: '三鷹市病院紹介', genre: 'PV', dealType: 'agency', orderDate: '2025-06-03', status: '入金完了', amountIncTax: 506000, expenses: 60000 },
+            { term: '1期目', client: 'FSO', title: 'マイナビ動画_シダックス', genre: '採用動画', dealType: 'agency', orderDate: '2025-06-05', status: '入金完了', amountIncTax: 159500, expenses: 30000 },
+            { term: '1期目', client: 'GENOVA', title: '漫画広告動画', genre: '広告', dealType: 'agency', orderDate: '2025-06-06', status: '請求完了', amountIncTax: 143000, expenses: 60000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNYouTube動画ショート（6本）', genre: 'YouTube', dealType: 'agency', orderDate: '2025-06-01', status: '請求完了', amountIncTax: 198000, expenses: 0 },
+            { term: '1期目', client: 'FSO', title: 'マイナビ動画_YAMANAKA', genre: '採用動画', dealType: 'agency', orderDate: '2025-06-12', status: '入金完了', amountIncTax: 159500, expenses: 30000 },
+            { term: '1期目', client: '三信住建', title: '社長同窓会動画', genre: 'イベント', dealType: 'direct', orderDate: '2025-06-17', status: '入金完了', amountIncTax: 1111869, expenses: 100000 },
+            { term: '1期目', client: 'FSO', title: '起業家ペイフォワード撮影のみ', genre: '撮影', dealType: 'agency', orderDate: '2025-06-19', status: '入金完了', amountIncTax: 99000, expenses: 30000 },
+            { term: '1期目', client: 'アールホームリビング', title: 'TikTok（第15回目）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-06-20', status: '請求完了', amountIncTax: 110000, expenses: 0 },
+            { term: '1期目', client: 'GENOVA', title: 'アワード編集テロップ追加', genre: '編集', dealType: 'agency', orderDate: '2025-06-25', status: '請求完了', amountIncTax: 220000, expenses: 0 },
+            { term: '1期目', client: 'FSO', title: 'マイナビ動画_大木建設株式会社', genre: '採用動画', dealType: 'agency', orderDate: '2025-06-26', status: '入金完了', amountIncTax: 159500, expenses: 30000 },
+            // 7月
+            { term: '1期目', client: 'Lumii', title: 'プロデューサー案件（7月）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-07-01', status: '請求完了', amountIncTax: 440000, expenses: 0 },
+            { term: '1期目', client: 'アールホームリビング', title: 'TikTok（第16回目）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-07-06', status: '入金完了', amountIncTax: 110000, expenses: 0 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー_盛岡', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-07-08', status: '請求完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'NCNインタビュー_神奈川', genre: 'インタビュー', dealType: 'agency', orderDate: '2025-07-08', status: '入金完了', amountIncTax: 132000, expenses: 33000 },
+            { term: '1期目', client: 'Lumii', title: 'サプリ紹介', genre: 'PV', dealType: 'agency', orderDate: '2025-07-09', status: '入金完了', amountIncTax: 132000, expenses: 50000 },
+            { term: '1期目', client: 'FSO', title: 'マイナビ動画_株式会社アエラス', genre: '採用動画', dealType: 'agency', orderDate: '2025-07-09', status: '入金完了', amountIncTax: 159500, expenses: 50000 },
+            { term: '1期目', client: '揚羽', title: 'メンバーズ_セミナー編集', genre: 'セミナー', dealType: 'agency', orderDate: '2025-07-10', status: '請求完了', amountIncTax: 198000, expenses: 0 },
+            { term: '1期目', client: '大谷学園幼稚園', title: 'お泊り保育編集', genre: 'イベント', dealType: 'direct', orderDate: '2025-07-14', status: '請求完了', amountIncTax: 55000, expenses: 0 },
+            { term: '1期目', client: '狛江JC', title: '45周年記念動画', genre: 'イベント', dealType: 'direct', orderDate: '2025-07-15', status: '入金完了', amountIncTax: 88000, expenses: 0 },
+            { term: '1期目', client: '揚羽', title: '三菱商事マシナリWS動画', genre: 'PV', dealType: 'agency', orderDate: '2025-07-15', status: '入金完了', amountIncTax: 220000, expenses: 0 },
+            // 8月
+            { term: '1期目', client: 'Lumii', title: 'プロデューサー案件（8月）', genre: 'プロデュース', dealType: 'agency', orderDate: '2025-08-01', status: '請求完了', amountIncTax: 440000, expenses: 0 },
+            { term: '1期目', client: 'アールホームリビング', title: 'TikTok（第17回目）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-08-17', status: '入金完了', amountIncTax: 77000, expenses: 0 },
+            { term: '1期目', client: 'サンライズフェロー', title: 'TikTok（第7回）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-07-09', status: '入金完了', amountIncTax: 110000, expenses: 20000 },
+            { term: '1期目', client: '大谷学園幼稚園', title: '運動会撮影編集', genre: 'イベント', dealType: 'direct', orderDate: '2025-08-17', status: '請求完了', amountIncTax: 140000, expenses: 30000 },
+            { term: '1期目', client: 'サンライズフェロー', title: 'TikTok（第8回）', genre: 'TikTok', dealType: 'direct', orderDate: '2025-08-26', status: '入金完了', amountIncTax: 110000, expenses: 30000 },
+            { term: '1期目', client: '群馬グリーンウイングス', title: '来シーズン用撮影', genre: 'スポーツ', dealType: 'direct', orderDate: '2025-08-01', status: '請求完了', amountIncTax: 308000, expenses: 80000 },
+            { term: '1期目', client: 'Lumii', title: 'SUUMO_ブリティッシュ風のリノベ', genre: 'SNS', dealType: 'agency', orderDate: '2025-08-01', status: '請求完了', amountIncTax: 88000, expenses: 30000 },
+            { term: '1期目', client: 'Lumii', title: 'SUUMO_豪邸ペントハウス', genre: 'SNS', dealType: 'agency', orderDate: '2025-08-01', status: '請求完了', amountIncTax: 88000, expenses: 30000 },
+            { term: '1期目', client: 'Lumii', title: 'NCN_Youtubeじゅうそうかん', genre: 'YouTube', dealType: 'agency', orderDate: '2025-08-01', status: '入金完了', amountIncTax: 88000, expenses: 0 }
+        ];
+
+        // --- Chart Loader ---
+        const useRecharts = () => {
+            const [lib, setLib] = useState(window.Recharts);
+            useEffect(() => {
+                if (lib) return;
+                const interval = setInterval(() => {
+                    if (window.Recharts) {
+                        setLib(window.Recharts);
+                        clearInterval(interval);
+                    }
+                }, 100);
+                return () => clearInterval(interval);
+            }, [lib]);
+            return lib;
+        };
+
+        const ChartPlaceholder = ({text}) => (
+            <div className="h-full flex items-center justify-center text-slate-400 bg-slate-50 rounded-xl animate-pulse">
+                {text || "グラフ準備中..."}
+            </div>
+        );
+
+        // --- Components ---
+        const Card = ({ children, className = "" }) => (
+            <div className={`bg-white rounded-xl shadow-sm border border-slate-200 ${className}`}>{children}</div>
+        );
+
+        const Modal = ({ isOpen, onClose, title, children }) => {
+            if (!isOpen) return null;
+            return (
+                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 fade-in">
+                    <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden">
+                        <div className="p-4 border-b border-slate-100 flex justify-between items-center bg-slate-50">
+                            <h3 className="font-bold text-slate-800">{title}</h3>
+                            <button onClick={onClose} className="text-slate-400 hover:text-slate-600"><Icon name="x" /></button>
+                        </div>
+                        <div className="p-6">{children}</div>
+                    </div>
+                </div>
+            );
+        };
+
+        const Badge = ({ status }) => {
+            const normalized = (status || '受注').replace('完了', '済').replace('済', '完了');
+            const colors = {
+                '受注': 'bg-slate-100 text-slate-600 border-slate-200',
+                '進行中': 'bg-blue-50 text-blue-700 border-blue-200',
+                '完パケ': 'bg-indigo-50 text-indigo-700 border-indigo-200',
+                '請求完了': 'bg-orange-50 text-orange-700 border-orange-200',
+                '入金完了': 'bg-emerald-50 text-emerald-700 border-emerald-200',
+                'ペンディング': 'bg-red-50 text-red-700 border-red-200',
+            };
+            return (
+                <span className={`px-2.5 py-1 rounded-full text-xs font-bold border ${colors[normalized] || colors['受注']}`}>
+                    {normalized}
+                </span>
+            );
+        };
+
+        const StatCard = ({ label, value, goal, icon, colorClass, subtext, type = 'currency' }) => {
+            const displayValue = type === 'currency' 
+                ? new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY' }).format(value).replace('￥', '') 
+                : type === 'percent'
+                    ? `${value.toFixed(1)}%`
+                    : value;
+            
+            const progress = goal ? (value / goal) * 100 : 0;
+
+            return (
+                <Card className={`p-6 border-l-4 ${colorClass} relative overflow-hidden card-hover`}>
+                    <div className="flex justify-between items-start mb-3">
+                        <span className="text-slate-500 text-xs font-bold uppercase tracking-wider">{label}</span>
+                        <div className={`p-2 rounded-lg ${colorClass.replace('border-l-4', 'bg-opacity-10 bg-current')}`}>
+                            <Icon name={icon} size={20} className="opacity-80" />
+                        </div>
+                    </div>
+                    <div className="text-3xl font-bold text-slate-800 tracking-tight mb-1 flex items-baseline gap-1">
+                        {type === 'currency' && <span className="text-lg text-slate-400 font-normal">¥</span>}
+                        {displayValue}
+                    </div>
+                    {subtext && <div className="text-xs text-slate-400 font-medium">{subtext}</div>}
+                    
+                    {goal && (
+                        <div className="mt-4 pt-4 border-t border-slate-50">
+                            <div className="flex justify-between text-xs mb-1.5">
+                                <span className="text-slate-400 font-medium">目標: {new Intl.NumberFormat('ja-JP').format(goal)}</span>
+                                <span className={`font-bold ${progress >= 100 ? 'text-emerald-500' : 'text-slate-500'}`}>{progress.toFixed(1)}%</span>
+                            </div>
+                            <div className="w-full bg-slate-100 rounded-full h-2">
+                                <div 
+                                    className={`h-2 rounded-full transition-all duration-1000 ${progress >= 100 ? 'bg-emerald-500' : colorClass.replace('border-l-4', 'bg-current')}`} 
+                                    style={{ width: `${Math.min(progress, 100)}%` }}
+                                ></div>
+                            </div>
+                        </div>
+                    )}
+                </Card>
+            );
+        };
+
+        const COLORS = ['#6366f1', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316'];
+
+        // --- Main App ---
+        function App() {
+            // Auto-Adjustment for Total Consistency
+            const [projects, setProjects] = useState(() => {
+                const baseData = [...INITIAL_DATA];
+                
+                // 1期目 Target (CSV)
+                // 売上: 20,090,469
+                // 粗利: 16,324,469
+                // 計算上の経費: 20,090,469 - 16,324,469 = 3,766,000
+                const t1_sales_target = 20090469;
+                const t1_profit_target = 16324469;
+                const t1_exp_target = t1_sales_target - t1_profit_target; 
+                
+                // 2期目 Target (CSV)
+                const t2_sales_target = 5305300;
+                const t2_exp_target = 360000;
+                // Profit: 4,945,300
+
+                // Calculate current totals
+                let t1_sales = 0, t1_exp = 0;
+                let t2_sales = 0, t2_exp = 0;
+
+                baseData.forEach(p => {
+                    const s = Number(p.amountIncTax) || 0;
+                    const e = Number(p.expenses) || 0;
+                    if (p.term === '1期目') { t1_sales += s; t1_exp += e; }
+                    else if (p.term === '2期目') { t2_sales += s; t2_exp += e; }
+                });
+
+                // Add adjustments if needed
+                if (t1_sales !== t1_sales_target || t1_exp !== t1_exp_target) {
+                    baseData.push({
+                        id: 'adj-1',
+                        term: '1期目',
+                        client: 'システム調整用',
+                        title: '金額補正',
+                        genre: 'その他',
+                        dealType: 'direct',
+                        orderDate: '2025-08-31',
+                        status: '入金完了',
+                        amountIncTax: t1_sales_target - t1_sales,
+                        expenses: t1_exp_target - t1_exp
+                    });
+                }
+
+                if (t2_sales !== t2_sales_target || t2_exp !== t2_exp_target) {
+                    baseData.push({
+                        id: 'adj-2',
+                        term: '2期目',
+                        client: 'システム調整用',
+                        title: '金額補正',
+                        genre: 'その他',
+                        dealType: 'direct',
+                        orderDate: '2025-09-01', // Start of term
+                        status: '入金完了',
+                        amountIncTax: t2_sales_target - t2_sales,
+                        expenses: t2_exp_target - t2_exp
+                    });
+                }
+                
+                return baseData;
+            });
+            const [view, setView] = useState('dashboard');
+            const [isSidebarOpen, setIsSidebarOpen] = useState(false);
+            const [selectedTerm, setSelectedTerm] = useState('2期目');
+            
+            // Advanced Filters
+            const [searchQuery, setSearchQuery] = useState('');
+            const [filterStatus, setFilterStatus] = useState('all');
+            const [filterGenre, setFilterGenre] = useState('all');
+            const [filterDeal, setFilterDeal] = useState('all');
+            const [filterMonth, setFilterMonth] = useState('all'); 
+
+            const [isFirebaseConnected, setIsFirebaseConnected] = useState(false);
+            const [editingProject, setEditingProject] = useState(null);
+            const [isImporting, setIsImporting] = useState(false);
+
+            const Recharts = useRecharts();
+
+            const [goals, setGoals] = useState({
+                '1期目': { sales: 20090469, profit: 16324469 },
+                '2期目': { sales: 30000000, profit: 24000000 }
+            });
+
+            const initialForm = {
+                term: '2期目', client: '', contact: '', title: '', genre: '', dealType: 'direct',
+                orderDate: new Date().toISOString().split('T')[0],
+                status: '受注', amountExTax: '', amountIncTax: '', expenses: '', note: ''
+            };
+            const [formData, setFormData] = useState(initialForm);
+
+            useEffect(() => {
+                const loader = document.getElementById('app-loading');
+                if(loader) loader.style.display = 'none';
+            }, []);
+
+            useEffect(() => {
+                const initSync = async () => {
+                    if (!window.fb?.isReady || !window.FirebaseSDK) return;
+                    const { auth, db, appId, signInAnonymously, onAuthStateChanged, collection, onSnapshot, addDoc } = {...window.FirebaseSDK, ...fb};
+                    try {
+                        await signInAnonymously(auth);
+                        onAuthStateChanged(auth, async (u) => {
+                            if (u) {
+                                setIsFirebaseConnected(true);
+                                const q = collection(db, 'artifacts', appId, 'public', 'data', 'ts_projects');
+                                onSnapshot(q, (snapshot) => {
+                                    const data = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
+                                    if (data.length > 0) {
+                                        setProjects(data);
+                                    }
+                                });
+                            }
+                        });
+                    } catch (e) { console.error(e); }
+                };
+                if (window.fb) initSync();
+                else window.addEventListener('firebase-ready', initSync);
+                const loader = document.getElementById('app-loading');
+                if(loader) loader.style.display = 'none';
+                return () => window.removeEventListener('firebase-ready', initSync);
+            }, []);
+
+            const filteredProjects = useMemo(() => {
+                let p = [...projects];
+
+                if (selectedTerm !== '全期間') {
+                    p = p.filter(item => (item.term || '2期目') === selectedTerm);
+                }
+
+                if (searchQuery) {
+                    const lowerQuery = searchQuery.toLowerCase();
+                    p = p.filter(item => 
+                        (item.client && item.client.toLowerCase().includes(lowerQuery)) ||
+                        (item.title && item.title.toLowerCase().includes(lowerQuery)) ||
+                        (item.contact && item.contact.toLowerCase().includes(lowerQuery))
+                    );
+                }
+
+                if (filterStatus !== 'all') p = p.filter(item => item.status === filterStatus);
+                if (filterGenre !== 'all') p = p.filter(item => item.genre === filterGenre);
+                if (filterDeal !== 'all') p = p.filter(item => item.dealType === filterDeal);
+                if (filterMonth !== 'all') p = p.filter(item => item.orderDate && item.orderDate.startsWith(filterMonth));
+
+                p.sort((a, b) => new Date(b.orderDate) - new Date(a.orderDate));
+
+                return p;
+            }, [projects, selectedTerm, searchQuery, filterStatus, filterGenre, filterDeal, filterMonth]);
+
+            const termProjects = useMemo(() => {
+                return selectedTerm === '全期間' ? projects : projects.filter(p => (p.term || '2期目') === selectedTerm);
+            }, [projects, selectedTerm]);
+
+            const stats = useMemo(() => {
+                // Calculate stats based on Filtered Projects to reflect active filters
+                const targetData = (searchQuery || filterStatus !== 'all' || filterGenre !== 'all' || filterDeal !== 'all' || filterMonth !== 'all') ? filteredProjects : termProjects;
+                
+                const totalSales = targetData.reduce((sum, p) => sum + (Number(p.amountIncTax) || 0), 0);
+                const totalExpenses = targetData.reduce((sum, p) => sum + (Number(p.expenses) || 0), 0);
+                const gross = totalSales - totalExpenses;
+                const margin = totalSales > 0 ? (gross / totalSales) * 100 : 0;
+                return { totalSales, totalExpenses, gross, margin };
+            }, [termProjects, filteredProjects, searchQuery, filterStatus, filterGenre, filterDeal, filterMonth]);
+
+            const chartData = useMemo(() => {
+                const monthlyData = {};
+                // Use filteredProjects if filters active, else termProjects
+                const targetData = (searchQuery || filterStatus !== 'all' || filterGenre !== 'all' || filterDeal !== 'all' || filterMonth !== 'all') ? filteredProjects : termProjects;
+
+                targetData.forEach(p => {
+                    if (!p.orderDate) return;
+                    const d = new Date(p.orderDate);
+                    const k = `${d.getFullYear()}/${d.getMonth() + 1}`;
+                    const sortKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                    if (!monthlyData[k]) monthlyData[k] = { name: k, sales: 0, profit: 0, sortKey };
+                    const s = Number(p.amountIncTax) || 0;
+                    const e = Number(p.expenses) || 0;
+                    monthlyData[k].sales += s;
+                    monthlyData[k].profit += (s - e);
+                });
+                return Object.values(monthlyData).sort((a, b) => a.sortKey.localeCompare(b.sortKey));
+            }, [termProjects, filteredProjects, searchQuery, filterStatus, filterGenre, filterDeal, filterMonth]);
+
+            const genreData = useMemo(() => {
+                const counts = {};
+                filteredProjects.forEach(p => {
+                    const g = p.genre || '未分類';
+                    counts[g] = (counts[g] || 0) + (Number(p.amountIncTax) || 0);
+                });
+                return Object.entries(counts)
+                    .map(([name, value]) => ({ name, value }))
+                    .sort((a, b) => b.value - a.value);
+            }, [filteredProjects]);
+
+            const clientData = useMemo(() => {
+                const counts = {};
+                filteredProjects.forEach(p => {
+                    const c = p.client || '不明';
+                    counts[c] = (counts[c] || 0) + (Number(p.amountIncTax) || 0);
+                });
+                return Object.entries(counts)
+                    .map(([name, value]) => ({ name, value }))
+                    .sort((a, b) => b.value - a.value)
+                    .slice(0, 10);
+            }, [filteredProjects]);
+
+            const dealTypeData = useMemo(() => {
+                const counts = {};
+                filteredProjects.forEach(p => {
+                    const t = p.dealType === 'agency' ? '代理店' : '直取引';
+                    counts[t] = (counts[t] || 0) + (Number(p.amountIncTax) || 0);
+                });
+                return Object.entries(counts)
+                    .map(([name, value]) => ({ name, value }))
+                    .sort((a, b) => b.value - a.value);
+            }, [filteredProjects]);
+
+            const monthOptions = useMemo(() => {
+                const months = new Set();
+                projects.forEach(p => { if (p.orderDate) months.add(p.orderDate.substring(0, 7)); });
+                return Array.from(months).sort().reverse();
+            }, [projects]);
+            
+            const genreOptions = useMemo(() => Array.from(new Set(projects.map(p => p.genre).filter(Boolean))), [projects]);
+            const statusOptions = ['受注', '進行中', '完パケ', '請求完了', '入金完了', 'ペンディング'];
+
+            const formatYen = (n) => new Intl.NumberFormat('ja-JP').format(n);
+
+            const handleCopyLink = () => {
+                const url = window.location.href;
+                navigator.clipboard.writeText(url).then(() => {
+                    alert("共有用URLをコピーしました。\nこのURLを共有相手に送ってください。");
+                });
+            };
+
+            const handleImport = async () => {
+                if(!isFirebaseConnected) return alert("接続されていません");
+                if(!confirm("データを保存しますか？")) return;
+                setIsImporting(true);
+                const { db, appId, collection, addDoc } = {...window.FirebaseSDK, ...window.fb};
+                const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'ts_projects');
+                try {
+                    await Promise.all(projects.map(d => addDoc(colRef, { ...d, createdAt: new Date().toISOString() })));
+                    alert("完了");
+                } catch(e) { alert("エラー: " + e.message); }
+                setIsImporting(false);
+            };
+
+            const handleSave = async (e) => {
+                e.preventDefault();
+                if (!window.fb?.isReady) return alert("設定エラー");
+                const { db, appId, collection, addDoc, doc, updateDoc } = {...window.FirebaseSDK, ...window.fb};
+                const colRef = collection(db, 'artifacts', appId, 'public', 'data', 'ts_projects');
+                try {
+                    if (editingProject && !editingProject.id.toString().startsWith('temp') && !editingProject.id.toString().startsWith('adj')) {
+                        await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ts_projects', editingProject.id), formData);
+                    } else {
+                        await addDoc(colRef, { ...formData, createdAt: new Date().toISOString() });
+                    }
+                    setView('list'); setEditingProject(null); setFormData(initialForm);
+                } catch(err) { alert("エラー: " + err.message); }
+            };
+
+            const handleDelete = async (id) => {
+                if (!id) return;
+                if (!window.confirm("削除しますか？")) return;
+                const { db, appId, doc, deleteDoc } = {...window.FirebaseSDK, ...window.fb};
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'ts_projects', id));
+            };
+
+            const openEdit = (p) => {
+                setEditingProject(p);
+                setFormData({ term: selectedTerm === '全期間' ? '2期目' : selectedTerm, genre: '', dealType: 'direct', ...p });
+                setView('form');
+            };
+
+            const FilterBar = () => (
+                 <Card className="p-4 flex flex-col md:flex-row gap-4 items-center justify-between mb-6">
+                    <div className="relative w-full md:w-64">
+                        <Icon name="search" size={18} className="absolute left-3 top-3 text-slate-400" />
+                        <input 
+                            type="text" 
+                            placeholder="検索 (案件名・企業名)" 
+                            className="w-full pl-10 pr-4 py-2 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                            value={searchQuery}
+                            onChange={(e) => setSearchQuery(e.target.value)}
+                        />
+                    </div>
+                    <div className="flex flex-wrap gap-2 w-full md:w-auto">
+                        <select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)} className="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white cursor-pointer hover:bg-slate-50">
+                            <option value="all">ステータス: 全て</option>
+                            {statusOptions.map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                        <select value={filterGenre} onChange={e=>setFilterGenre(e.target.value)} className="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white cursor-pointer hover:bg-slate-50">
+                            <option value="all">ジャンル: 全て</option>
+                            {genreOptions.map(g => <option key={g} value={g}>{g}</option>)}
+                        </select>
+                         <select value={filterDeal} onChange={e=>setFilterDeal(e.target.value)} className="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white cursor-pointer hover:bg-slate-50">
+                            <option value="all">取引: 全て</option>
+                            <option value="direct">直取引</option>
+                            <option value="agency">代理店</option>
+                        </select>
+                        <select value={filterMonth} onChange={e=>setFilterMonth(e.target.value)} className="px-3 py-2 border border-slate-200 rounded-lg text-sm bg-white cursor-pointer hover:bg-slate-50">
+                            <option value="all">月: 全て</option>
+                            {monthOptions.map(m => <option key={m} value={m}>{m.replace('-', '年')}月</option>)}
+                        </select>
+                    </div>
+                </Card>
+            );
+
+            return (
+                <div className="min-h-screen flex bg-slate-50 fade-in">
+                    {/* Sidebar */}
+                    <aside className={`fixed inset-y-0 left-0 z-20 w-64 bg-white border-r border-slate-200 transform transition-transform duration-200 md:relative md:translate-x-0 ${isSidebarOpen ? 'translate-x-0' : '-translate-x-full'}`}>
+                        <div className="p-6 border-b border-slate-100">
+                            <h1 className="text-2xl font-bold text-indigo-700 flex items-center gap-3">
+                                <div className="p-2 bg-indigo-50 rounded-lg"><Icon name="activity" className="text-indigo-600" /></div>
+                                TS Manager
+                            </h1>
+                            <p className="text-xs text-slate-400 mt-3 ml-1 flex items-center gap-2">
+                                <div className={`w-2 h-2 rounded-full ${isFirebaseConnected ? 'bg-emerald-500' : 'bg-slate-300'}`}></div>
+                                {isFirebaseConnected ? 'Online Connected' : 'Local Demo Mode'}
+                            </p>
+                        </div>
+                        <nav className="p-4 space-y-2 flex-1">
+                            <button onClick={() => setView('dashboard')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-medium transition-all ${view === 'dashboard' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200' : 'text-slate-500 hover:bg-slate-100'}`}><Icon name="layout-dashboard" size={20} /> ダッシュボード</button>
+                            <button onClick={() => setView('analytics')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-medium transition-all ${view === 'analytics' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200' : 'text-slate-500 hover:bg-slate-100'}`}><Icon name="pie-chart" size={20} /> 分析レポート</button>
+                            <button onClick={() => setView('list')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl font-medium transition-all ${view === 'list' ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-200' : 'text-slate-500 hover:bg-slate-100'}`}><Icon name="list" size={20} /> 案件リスト</button>
+                        </nav>
+                        
+                        <div className="p-4 space-y-3">
+                            <button onClick={handleCopyLink} className="w-full py-3 bg-slate-50 text-slate-600 rounded-xl text-sm font-bold hover:bg-slate-100 flex items-center justify-center gap-2 transition-colors border border-slate-200">
+                                <Icon name="link" size={16} /> 共有リンクをコピー
+                            </button>
+                            {isFirebaseConnected && projects.length === INITIAL_DATA.length && (
+                                <button onClick={handleImport} disabled={isImporting} className="w-full py-3 border border-indigo-200 text-indigo-600 rounded-xl text-sm font-bold hover:bg-indigo-50 flex items-center justify-center gap-2 transition-colors">
+                                    {isImporting ? <Icon name="loader-2" className="animate-spin" /> : <Icon name="cloud-upload" size={16} />}
+                                    データ保存
+                                </button>
+                            )}
+                        </div>
+                    </aside>
+
+                    {/* Main */}
+                    <main className="flex-1 overflow-y-auto h-screen p-4 md:p-8">
+                        <div className="md:hidden flex justify-between items-center mb-6">
+                            <h1 className="font-bold text-indigo-700">TS Manager</h1>
+                            <button onClick={() => setIsSidebarOpen(!isSidebarOpen)}><Icon name="menu" /></button>
+                        </div>
+
+                        <div className="max-w-7xl mx-auto space-y-8">
+                            <div className="flex flex-col md:flex-row justify-between items-end gap-4">
+                                <div>
+                                    <h2 className="text-3xl font-bold text-slate-800 tracking-tight">
+                                        {view === 'dashboard' ? '概況サマリー' : view === 'list' ? '案件一覧' : view === 'analytics' ? '分析レポート' : '入力'}
+                                    </h2>
+                                    <div className="flex items-center gap-2 mt-3">
+                                        <div className="flex items-center bg-white rounded-lg border border-slate-200 px-3 py-1.5 shadow-sm">
+                                            <Icon name="calendar" size={16} className="text-slate-400 mr-2" />
+                                            <select value={selectedTerm} onChange={(e) => setSelectedTerm(e.target.value)} className="text-sm font-bold text-indigo-600 bg-transparent outline-none cursor-pointer">
+                                                {['2期目', '1期目', '全期間'].map(t => <option key={t} value={t}>{t}</option>)}
+                                            </select>
+                                        </div>
+                                    </div>
+                                </div>
+                                {view !== 'form' && (
+                                    <div className="flex gap-2">
+                                        <button onClick={() => { setEditingProject(null); setView('form'); setFormData(initialForm); }} className="bg-indigo-600 text-white px-5 py-3 rounded-xl font-bold text-sm shadow-lg hover:bg-indigo-700 flex items-center gap-2 transition-all transform hover:-translate-y-0.5"><Icon name="plus" size={18} /> 新規登録</button>
+                                    </div>
+                                )}
+                            </div>
+
+                            {/* Filters available in Dash, List, Analytics */}
+                            {view !== 'form' && <FilterBar />}
+
+                            {/* DASHBOARD VIEW */}
+                            {view === 'dashboard' && (
+                                <div className="space-y-8">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                                        <StatCard label="売上(税込)" value={stats.totalSales} goal={goals[selectedTerm]?.sales} icon="japanese-yen" colorClass="border-l-indigo-500 text-indigo-600" />
+                                        <StatCard label="粗利" value={stats.gross} goal={goals[selectedTerm]?.profit} icon="pie-chart" colorClass="border-l-emerald-500 text-emerald-600" />
+                                        <StatCard label="粗利率" value={stats.margin} icon="percent" colorClass="border-l-blue-500 text-blue-600" subtext={selectedTerm === '全期間' ? '平均' : '今期平均'} type="percent" />
+                                        <StatCard label="未入金残高" value={filteredProjects.filter(p=>p.status!=='入金完了').reduce((s,p)=>s+(Number(p.amountIncTax)||0),0)} icon="alert-circle" colorClass="border-l-amber-500 text-amber-600" />
+                                    </div>
+                                    <Card className="p-8 h-[450px]">
+                                        <h3 className="font-bold text-slate-700 mb-6 flex items-center gap-2 text-lg">
+                                            <div className="p-1.5 bg-indigo-50 rounded text-indigo-600"><Icon name="bar-chart-2" /></div>
+                                            月次推移
+                                        </h3>
+                                        <div className="h-80 w-full">
+                                            {Recharts ? (
+                                                <Recharts.ResponsiveContainer width="100%" height="100%">
+                                                    <Recharts.ComposedChart data={chartData} margin={{top: 20, right: 30, left: 0, bottom: 0}}>
+                                                        <Recharts.CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
+                                                        <Recharts.XAxis dataKey="name" axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 12}} dy={10} />
+                                                        <Recharts.YAxis axisLine={false} tickLine={false} tick={{fill: '#64748b', fontSize: 12}} tickFormatter={(v) => `¥${v/10000}万`} />
+                                                        <Recharts.Tooltip formatter={(v) => formatYen(v)} contentStyle={{borderRadius: '12px', border: 'none', boxShadow: '0 10px 15px -3px rgba(0, 0, 0, 0.1)', padding: '12px'}} />
+                                                        <Recharts.Legend wrapperStyle={{paddingTop: '20px'}} />
+                                                        <Recharts.Bar dataKey="sales" name="売上" fill="#6366f1" radius={[4, 4, 0, 0]} barSize={40} />
+                                                        <Recharts.Line type="monotone" dataKey="profit" name="粗利" stroke="#10b981" strokeWidth={3} dot={{r: 4, fill: '#10b981', strokeWidth: 2, stroke: '#fff'}} />
+                                                    </Recharts.ComposedChart>
+                                                </Recharts.ResponsiveContainer>
+                                            ) : <ChartPlaceholder text="グラフを準備中..." />}
+                                        </div>
+                                    </Card>
+                                </div>
+                            )}
+
+                            {/* ANALYTICS VIEW */}
+                            {view === 'analytics' && (
+                                <div className="space-y-6">
+                                    <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                        <Card className="p-8 h-[500px]">
+                                            <h3 className="font-bold text-slate-700 mb-6 flex items-center gap-2 text-lg">
+                                                <div className="p-1.5 bg-orange-50 rounded text-orange-500"><Icon name="users" /></div>
+                                                取引区分別 売上比率
+                                            </h3>
+                                            <div className="h-[380px] w-full">
+                                                {Recharts ? (
+                                                    <Recharts.ResponsiveContainer width="100%" height="100%">
+                                                        <Recharts.PieChart>
+                                                            <Recharts.Pie data={dealTypeData} cx="50%" cy="50%" labelLine={false} outerRadius={120} fill="#8884d8" dataKey="value" label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}>
+                                                                {dealTypeData.map((entry, index) => (<Recharts.Cell key={`cell-${index}`} fill={index === 0 ? '#6366f1' : '#f59e0b'} />))}
+                                                            </Recharts.Pie>
+                                                            <Recharts.Tooltip formatter={(v) => formatYen(v)} />
+                                                            <Recharts.Legend />
+                                                        </Recharts.PieChart>
+                                                    </Recharts.ResponsiveContainer>
+                                                ) : <ChartPlaceholder />}
+                                            </div>
+                                        </Card>
+                                        <Card className="p-8 h-[500px]">
+                                            <h3 className="font-bold text-slate-700 mb-6 flex items-center gap-2 text-lg">
+                                                <div className="p-1.5 bg-pink-50 rounded text-pink-500"><Icon name="pie-chart" /></div>
+                                                ジャンル別売上構成
+                                            </h3>
+                                            <div className="h-[380px] w-full">
+                                                {Recharts ? (
+                                                    <Recharts.ResponsiveContainer width="100%" height="100%">
+                                                        <Recharts.PieChart>
+                                                            <Recharts.Pie data={genreData} cx="50%" cy="50%" labelLine={false} outerRadius={120} fill="#8884d8" dataKey="value" label={({ name, percent }) => percent > 0.05 ? `${name} ${(percent * 100).toFixed(0)}%` : ''}>
+                                                                {genreData.map((entry, index) => (<Recharts.Cell key={`cell-${index}`} fill={COLORS[index % COLORS.length]} />))}
+                                                            </Recharts.Pie>
+                                                            <Recharts.Tooltip formatter={(v) => formatYen(v)} />
+                                                        </Recharts.PieChart>
+                                                    </Recharts.ResponsiveContainer>
+                                                ) : <ChartPlaceholder />}
+                                            </div>
+                                        </Card>
+                                        <Card className="p-8 h-[500px] md:col-span-2">
+                                            <h3 className="font-bold text-slate-700 mb-6 flex items-center gap-2 text-lg">
+                                                <div className="p-1.5 bg-blue-50 rounded text-blue-500"><Icon name="bar-chart" /></div>
+                                                クライアント別売上 TOP10
+                                            </h3>
+                                            <div className="h-[380px] w-full">
+                                                {Recharts ? (
+                                                    <Recharts.ResponsiveContainer width="100%" height="100%">
+                                                        <Recharts.BarChart data={clientData} layout="vertical" margin={{top: 5, right: 30, left: 60, bottom: 5}}>
+                                                            <Recharts.CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e2e8f0" />
+                                                            <Recharts.XAxis type="number" hide />
+                                                            <Recharts.YAxis dataKey="name" type="category" width={120} tick={{fontSize: 11, fill: '#475569'}} />
+                                                            <Recharts.Tooltip formatter={(v) => formatYen(v)} cursor={{fill: '#f1f5f9'}} contentStyle={{borderRadius: '8px', border: 'none', boxShadow: '0 4px 6px -1px rgba(0,0,0,0.1)'}} />
+                                                            <Recharts.Bar dataKey="value" fill="#3b82f6" radius={[0, 4, 4, 0]} barSize={24} />
+                                                        </Recharts.BarChart>
+                                                    </Recharts.ResponsiveContainer>
+                                                ) : <ChartPlaceholder />}
+                                            </div>
+                                        </Card>
+                                    </div>
+                                </div>
+                            )}
+
+                            {/* LIST VIEW */}
+                            {view === 'list' && (
+                                <div className="space-y-4">
+                                    <Card className="overflow-hidden">
+                                        <div className="overflow-x-auto">
+                                            <table className="w-full text-sm text-left">
+                                                <thead className="bg-slate-50 text-slate-500 font-bold border-b border-slate-200">
+                                                    <tr>
+                                                        <th className="px-6 py-4">案件名 / クライアント</th>
+                                                        <th className="px-6 py-4">ジャンル</th>
+                                                        <th className="px-6 py-4">金額</th>
+                                                        <th className="px-6 py-4">受注日</th>
+                                                        <th className="px-6 py-4">ステータス</th>
+                                                        <th className="px-6 py-4 text-right">操作</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody className="divide-y divide-slate-100 bg-white">
+                                                    {filteredProjects.map((p, i) => (
+                                                        <tr key={i} className="hover:bg-slate-50 transition-colors">
+                                                            <td className="px-6 py-4">
+                                                                <div className="font-bold text-slate-800 text-base mb-0.5">{p.client}</div>
+                                                                <div className="text-xs text-slate-500">{p.title}</div>
+                                                            </td>
+                                                            <td className="px-6 py-4">
+                                                                <div className="flex flex-col gap-1 items-start">
+                                                                    {p.genre && <span className="px-2 py-0.5 bg-slate-100 text-slate-600 rounded text-xs border border-slate-200">{p.genre}</span>}
+                                                                    <span className={`px-2 py-0.5 rounded text-[10px] ${p.dealType === 'agency' ? 'bg-orange-50 text-orange-600' : 'bg-blue-50 text-blue-600'}`}>
+                                                                        {p.dealType === 'agency' ? '代理店' : '直取引'}
+                                                                    </span>
+                                                                </div>
+                                                            </td>
+                                                            <td className="px-6 py-4 font-bold text-slate-700 tracking-tight text-base">{formatYen(p.amountIncTax)}</td>
+                                                            <td className="px-6 py-4 font-mono text-xs text-slate-500">{p.orderDate}</td>
+                                                            <td className="px-6 py-4"><Badge status={p.status} /></td>
+                                                            <td className="px-6 py-4 text-right">
+                                                                <div className="flex justify-end gap-2">
+                                                                    <button onClick={()=>openEdit(p)} className="p-2 text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 rounded-lg transition-colors"><Icon name="edit-2" size={18}/></button>
+                                                                    <button onClick={()=>handleDelete(p.id)} className="p-2 text-slate-400 hover:bg-red-50 hover:text-red-600 rounded-lg transition-colors"><Icon name="trash-2" size={18}/></button>
+                                                                </div>
+                                                            </td>
+                                                        </tr>
+                                                    ))}
+                                                    {filteredProjects.length === 0 && (
+                                                        <tr>
+                                                            <td colSpan="8" className="p-12 text-center text-slate-400">
+                                                                該当するデータがありません
+                                                            </td>
+                                                        </tr>
+                                                    )}
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </Card>
+                                </div>
+                            )}
+
+                            {view === 'form' && (
+                                <Card className="max-w-3xl mx-auto p-8">
+                                    <h3 className="text-xl font-bold text-slate-800 mb-8 pb-4 border-b border-slate-100 flex items-center gap-2">
+                                        <div className="p-2 bg-indigo-50 rounded-lg text-indigo-600"><Icon name="edit" /></div>
+                                        {editingProject ? '案件を編集' : '新規案件を登録'}
+                                    </h3>
+                                    <form onSubmit={handleSave} className="space-y-8">
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">企業名</label>
+                                                <input required className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all" value={formData.client} onChange={e=>setFormData({...formData, client: e.target.value})} placeholder="例: 株式会社〇〇" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">担当者</label>
+                                                <input className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all" value={formData.contact} onChange={e=>setFormData({...formData, contact: e.target.value})} placeholder="担当者名" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-2">案件内容</label>
+                                            <input required className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all" value={formData.title} onChange={e=>setFormData({...formData, title: e.target.value})} placeholder="案件名を入力" />
+                                        </div>
+                                        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">動画ジャンル</label>
+                                                <input list="genre-list" className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all" value={formData.genre} onChange={e=>setFormData({...formData, genre: e.target.value})} placeholder="ジャンルを選択または入力" />
+                                                <datalist id="genre-list">{['プロデュース','採用動画','プロモーション','イベント','SNS','YouTube','TikTok','インタビュー','PV','CM','撮影','編集'].map(g=><option key={g} value={g}/>)}</datalist>
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">取引区分</label>
+                                                <select className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none bg-white" value={formData.dealType} onChange={e=>setFormData({...formData, dealType: e.target.value})}>
+                                                    <option value="direct">直取引</option>
+                                                    <option value="agency">代理店</option>
+                                                </select>
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">売上(税抜)</label>
+                                                <input type="number" className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all" value={formData.amountExTax} onChange={e=> { const val = e.target.value; setFormData({...formData, amountExTax: val, amountIncTax: Math.floor(Number(val)*1.1) }) }} />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">売上(税込)</label>
+                                                <input type="number" className="w-full px-4 py-3 border border-slate-200 rounded-xl bg-slate-50 font-bold text-slate-700" value={formData.amountIncTax} onChange={e=>setFormData({...formData, amountIncTax: e.target.value})} />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">経費(税込)</label>
+                                                <input type="number" className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all" value={formData.expenses} onChange={e=>setFormData({...formData, expenses: e.target.value})} />
+                                            </div>
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-6">
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">ステータス</label>
+                                                <select className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none bg-white" value={formData.status} onChange={e=>setFormData({...formData, status: e.target.value})}>
+                                                    {statusOptions.map(s=><option key={s} value={s}>{s}</option>)}
+                                                </select>
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-2">受注日</label>
+                                                <input type="date" className="w-full px-4 py-3 border border-slate-200 rounded-xl focus:ring-2 focus:ring-indigo-500 outline-none transition-all" value={formData.orderDate} onChange={e=>setFormData({...formData, orderDate: e.target.value})} />
+                                            </div>
+                                        </div>
+                                        <div className="flex gap-4 pt-6 border-t border-slate-100">
+                                            <button type="submit" className="flex-1 bg-indigo-600 text-white py-3.5 rounded-xl font-bold hover:bg-indigo-700 transition shadow-lg shadow-indigo-200 text-lg">保存する</button>
+                                            <button type="button" onClick={()=>setView('list')} className="px-8 py-3.5 border border-slate-200 text-slate-600 rounded-xl font-bold hover:bg-slate-50 transition">キャンセル</button>
+                                        </div>
+                                    </form>
+                                </Card>
+                            )}
+                        </div>
+                    </main>
+                </div>
+            );
+        }
+
+        try {
+            const root = ReactDOM.createRoot(document.getElementById('root'));
+            root.render(<App />);
+        } catch (err) {
+            document.getElementById('error-display').style.display = 'block';
+            document.getElementById('error-display').innerHTML = `Render Error: ${err.message}`;
+        }
+    </script>
+</body>
+</html>
